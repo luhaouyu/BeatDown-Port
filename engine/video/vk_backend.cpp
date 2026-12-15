@@ -590,12 +590,13 @@ struct GuestExtent {
 // ---- what the console's state asks of a draw
 
 // screen space to clip space in the epilogue; 2D drawn narrower by ext.x (Flatten) where it is set.
-// When ext.y > 0.5 (2D screen-space draw), vertices placed flush on the 4:3 left/right edges
-// (|nx| in [0.985, 1.05], e.g. screen vignettes/fades/letterbox gradients) pin cleanly to the wide edges.
+// When ext.y > 0.5 (2D screen-space draw), vertices at or beyond the 4:3 left/right edges
+// (|nx| >= 0.985, e.g. screen vignettes/fades/letterbox gradients or off-screen overscan guards)
+// stay at or beyond the wide edges instead of folding back onto the visible screen.
 const std::string kClipX = "    q.x = p.x * 2 / surf.x - 1;\n";
 const std::string kClipXWide =
     "    float _nx = p.x * 2 / surf.x - 1;\n"
-    "    q.x = (ext.y > 0.5 && abs(_nx) >= 0.985 && abs(_nx) <= 1.05) ? _nx : _nx * (ext.x > 0 ? ext.x : 1);\n";
+    "    q.x = (ext.y > 0.5 && abs(_nx) >= 0.985) ? _nx : _nx * (ext.x > 0 ? ext.x : 1);\n";
 
 void ReplaceOnce(std::string& src, const std::string& from, const std::string& to) {
     size_t at = src.find(from);

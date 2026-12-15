@@ -77,3 +77,24 @@ X86_FUNC(sub_003376F5) {
     ctx.eax = 0u;
     ctx.esp += 16u;
 }
+
+// ---------------------------------------------------------------------------
+// Beat Down CRT overscan border mask suppression (0x001E33B0 via thunk 0x00014C87)
+// ---------------------------------------------------------------------------
+// On original Xbox CRT TVs, Beat Down runs sub_00014C87 at the end of every frame to
+// apply the screen-position offset (sub_00012D3D) and paint 4 solid black overscan
+// border quads (top y=[-20..16], left x=[-20..0], right x=[640..660], bottom y=[464..504])
+// over the full 640x480 render. Keep the screen-space offset call and skip the 4 CRT
+// border masks so 16:9 / Fill displays render edge-to-edge without black bars.
+X86_EXTERN_FUNC(sub_00012D3D);
+
+X86_FUNC(sub_00014C87) {
+    uint32_t off_x = static_cast<uint32_t>(static_cast<uint16_t>(X86_MEM16(0x8A8724u)));
+    uint32_t off_y = static_cast<uint32_t>(static_cast<uint16_t>(X86_MEM16(0x8A8726u)));
+    X86_PUSH32(off_y);
+    X86_PUSH32(off_x);
+    X86_PUSH32(0x1E33C8u);
+    sub_00012D3D(ctx, base);
+    ctx.esp += 8u;  // clean up cdecl arguments for sub_00012D3D
+    ctx.esp += 4u;  // pop return address for sub_00014C87
+}
