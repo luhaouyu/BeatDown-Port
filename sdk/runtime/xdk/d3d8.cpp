@@ -39,6 +39,14 @@ using namespace kernel;
 #define SYM_D3DDevice_GetVertexShaderFunction FFFFFE03
 #define HAS_D3DDevice_GetVertexShaderFunction 0
 #endif
+#ifndef SYM_D3DDevice_LoadVertexShaderProgram
+#define SYM_D3DDevice_LoadVertexShaderProgram FFFFFE04
+#define HAS_D3DDevice_LoadVertexShaderProgram 0
+#endif
+#ifndef SYM_D3DDevice_DrawIndexedVerticesUP
+#define SYM_D3DDevice_DrawIndexedVerticesUP FFFFFE05
+#define HAS_D3DDevice_DrawIndexedVerticesUP 0
+#endif
 
 namespace d3d {
 
@@ -965,12 +973,125 @@ HLE_FASTCALL(D3DDevice_SetVertexShaderConstantNotInlineFast, 1) {
     return 0;
 }
 
-HLE_STDCALL(D3DDevice_LoadVertexShader, 2) {
-    LOG_FIRST(4, "d3d: LoadVertexShader %08X at %u is not supported", a[0], a[1]);
+namespace {
+// NV2A 136-instruction hardware vertex shader program memory (used by LoadVertexShader /
+// LoadVertexShaderProgram + SelectVertexShader, e.g. RenderWare / Cavia skinned meshes).
+struct VsProgSlot {
+    uint32_t w[4] = {};
+    uint32_t type = 0x2078;
+    bool valid = false;
+};
+std::array<VsProgSlot, 136> g_vs_mem{};
+std::unordered_map<uint64_t, std::shared_ptr<gpu::VertexShader>> g_selected_vs_cache;
+
+void LoadVsProgramSlots(const uint32_t* words, uint32_t instr_count, uint32_t type, uint32_t addr) {
+    for (uint32_t i = 0; i < instr_count && addr + i < g_vs_mem.size(); i++) {
+        auto& sl = g_vs_mem[addr + i];
+        sl.w[0] = words[i * 4 + 0];
+        sl.w[1] = words[i * 4 + 1];
+        sl.w[2] = words[i * 4 + 2];
+        sl.w[3] = words[i * 4 + 3];
+        sl.type = type ? type : 0x2078u;
+        sl.valid = true;
+    }
+}
+
+uint64_t HashSelectedVs(uint32_t handle, const std::vector<uint32_t>& decl, const std::vector<uint32_t>& prog) {
+    uint64_t h = 14695981039346656037ull ^ uint64_t(handle) * 0x9E3779B97F4A7C15ull;
+    for (uint32_t w : decl) {
+        h ^= w;
+        h *= 1099511628211ull;
+    }
+    h ^= 0xD6E8FEB86659FD93ull;
+    for (uint32_t w : prog) {
+        h ^= w;
+        h *= 1099511628211ull;
+    }
+    return h;
+}
+}  // namespace
+
+HLE_STDCALL(D3DDevice_LoadVertexShaderProgram, 2) {
+    std::lock_guard<std::recursive_mutex> lock(g_lock);
+    uint32_t func = a[0], addr = a[1];
+    if (!func || addr >= g_vs_mem.size()) return 0;
+    uint32_t hdr = R32(func);
+    uint32_t type = hdr & 0xFFFFu;
+    uint32_t n = hdr >> 16;
+    std::vector<uint32_t> tmp(n * 4);
+    for (uint32_t i = 0; i < n * 4; i++) tmp[i] = R32(func + 4 + i * 4);
+    LoadVsProgramSlots(tmp.data(), n, type, addr);
+    LOG_FIRST(16, "d3d: LoadVertexShaderProgram %08X at slot %u (%u instructions, type %X)", func, addr, n, type);
     return 0;
 }
+
+HLE_STDCALL(D3DDevice_LoadVertexShader, 2) {
+    std::lock_guard<std::recursive_mutex> lock(g_lock);
+    uint32_t handle = a[0], addr = a[1];
+    auto it = g_vs.find(handle);
+    if (it != g_vs.end() && !it->second->program.empty() && addr < g_vs_mem.size()) {
+        uint32_t n = uint32_t(it->second->program.size() / 4);
+        LoadVsProgramSlots(it->second->program.data(), n, it->second->program_type, addr);
+        LOG_FIRST(16, "d3d: LoadVertexShader %08X at slot %u (%u instructions)", handle, addr, n);
+    }
+    return 0;
+}
+
 HLE_STDCALL(D3DDevice_SelectVertexShader, 2) {
-    LOG_FIRST(4, "d3d: SelectVertexShader %08X at %u is not supported", a[0], a[1]);
+    std::lock_guard<std::recursive_mutex> lock(g_lock);
+    uint32_t handle = a[0], addr = a[1];
+    if (!handle) handle = g_state.vs_handle;
+    if (addr >= g_vs_mem.size() || !g_vs_mem[addr].valid) {
+        LOG_FIRST(8, "d3d: SelectVertexShader %08X at empty slot %u", handle, addr);
+        return 0;
+    }
+    // Extract microcode from NV2A program memory starting at `addr` through the end-bit instruction (w[3] & 1)
+    std::vector<uint32_t> prog;
+    uint32_t ptype = g_vs_mem[addr].type;
+    for (uint32_t i = addr; i < g_vs_mem.size() && g_vs_mem[i].valid; i++) {
+        const auto& sl = g_vs_mem[i];
+        prog.push_back(sl.w[0]);
+        prog.push_back(sl.w[1]);
+        prog.push_back(sl.w[2]);
+        prog.push_back(sl.w[3]);
+        if (sl.w[3] & 1u) break;  // NV2A end-of-program bit
+    }
+    if (prog.empty()) return 0;
+
+    const std::vector<uint32_t>* decl_ptr = nullptr;
+    if (handle & 1u) {
+        auto it = g_vs.find(handle);
+        if (it != g_vs.end()) decl_ptr = &it->second->decl;
+    } else if (!handle && g_state.vs) {
+        decl_ptr = &g_state.vs->decl;
+    }
+    static const std::vector<uint32_t> kEmptyDecl;
+    uint64_t key = HashSelectedVs(handle, decl_ptr ? *decl_ptr : kEmptyDecl, prog);
+    auto& cached = g_selected_vs_cache[key];
+    if (!cached) {
+        auto combined = std::make_shared<gpu::VertexShader>();
+        if (handle & 1u) {
+            auto it = g_vs.find(handle);
+            if (it != g_vs.end()) {
+                *combined = *it->second;
+            }
+        } else if (handle) {
+            gpu::FvfInputs(handle, *combined);
+        } else if (g_state.vs) {
+            *combined = *g_state.vs;
+        }
+        combined->handle = handle | 1u;
+        combined->program = std::move(prog);
+        combined->program_type = ptype;
+        combined->hash = 0;  // let backend compute content hash from program
+        cached = combined;
+        LOG_FIRST(16, "d3d: SelectVertexShader %08X at slot %u -> %zu instructions", handle, addr,
+                  cached->program.size() / 4);
+    }
+    g_state.vs_handle = handle | 1u;
+    g_state.vs = cached;
+    for (auto& [reg, v] : cached->constants)
+        if (reg < 192) g_state.vsc[reg] = v;
     return 0;
 }
 HLE_STDCALL(D3DDevice_SetShaderConstantMode, 1) {
@@ -1235,6 +1356,25 @@ HLE_STDCALL(D3DDevice_DrawVerticesUP, 4) {
     std::lock_guard<std::recursive_mutex> lock(g_lock);
     Walk(Dev(kDevPush));
     DrawUp(a[0], a[1], HostPtr(a[2]), a[3]);
+    return 0;
+}
+
+HLE_STDCALL(D3DDevice_DrawIndexedVerticesUP, 5) {
+    std::lock_guard<std::recursive_mutex> lock(g_lock);
+    Walk(Dev(kDevPush));
+    uint32_t prim = a[0], count = a[1], idx_va = a[2], verts_va = a[3], stride = a[4];
+    if (!g_backend || !count || !stride || !idx_va || !verts_va || app::SkipRenderFrame()) return 0;
+    const uint16_t* idx = static_cast<const uint16_t*>(HostPtr(idx_va));
+    uint32_t max_v = 0;
+    for (uint32_t i = 0; i < count; i++) max_v = std::max<uint32_t>(max_v, idx[i]);
+    SyncDeferred();
+    auto stream = g_state.streams[0];
+    uint32_t base_v = g_state.base_vertex;
+    g_state.streams[0] = {UpVertices(HostPtr(verts_va), (max_v + 1) * stride), stride};
+    g_state.base_vertex = 0;
+    g_backend->Draw(g_state, prim, 0, count, reinterpret_cast<const uint8_t*>(idx));
+    g_state.streams[0] = stream;
+    g_state.base_vertex = base_v;
     return 0;
 }
 
