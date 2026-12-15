@@ -127,6 +127,31 @@ void Release(X86Context& ctx, uint32_t res) {
 }
 
 void Walk(uint32_t end);
+uint32_t g_vsc_load = 0;  // NV097_SET_TRANSFORM_CONSTANT_LOAD register cursor
+
+inline void SyncPushIfPending() {
+    uint32_t end = Dev(kDevPush);
+    if (end != g_walk) {
+        std::lock_guard<std::recursive_mutex> lock(g_lock);
+        Walk(Dev(kDevPush));
+    }
+}
+
+bool ApplyTransformConstantMethod(uint32_t m, uint32_t v) {
+    if (m == 0x1EA4) {  // NV097_SET_TRANSFORM_CONSTANT_LOAD
+        g_vsc_load = v;
+        return true;
+    }
+    if (m >= 0x0B80 && m < 0x0C00) {  // NV097_SET_TRANSFORM_CONSTANT (auto-advances after .w)
+        uint32_t comp = ((m - 0x0B80) >> 2) & 3u;
+        float f;
+        std::memcpy(&f, &v, 4);
+        if (g_vsc_load < 192) g_state.vsc[g_vsc_load][comp] = f;
+        if (comp == 3u) g_vsc_load++;
+        return true;
+    }
+    return false;
+}
 
 // Hardware commands a caller still pushes go to a scratch buffer, rewound at every request once Walk has read it
 uint32_t ScratchPush(uint32_t bytes = 0) {
@@ -386,6 +411,7 @@ HLE_STDCALL(Direct3D_CreateDevice, 6) {
         if (kRenderThread) g_backend = gpu::CreateThreadedBackend(std::move(g_backend));
     }
     g_state = gpu::State{};
+    g_vsc_load = 0;
     g_state.viewport = {0, 0, w, h, 0.0f, 1.0f};
     SetDev(kDevRenderTarget, g_buffers[1]);
     SetDev(kDevDepth, g_depth);
@@ -950,24 +976,28 @@ HLE_STDCALL(D3DDevice_SetVertexShader, 1) {
 }
 
 HLE_FASTCALL(D3DDevice_SetVertexShaderConstant1Fast, 0) {
+    SyncPushIfPending();
     uint32_t reg = a[0];
     if (reg < 192) std::memcpy(g_state.vsc[reg].data(), HostPtr(a[1]), 16);
     return 0;
 }
 
 HLE_FASTCALL(D3DDevice_SetVertexShaderConstant1, 0) {
+    SyncPushIfPending();
     uint32_t reg = a[0];
     if (reg < 192) std::memcpy(g_state.vsc[reg].data(), HostPtr(a[1]), 16);
     return 0;
 }
 
 HLE_FASTCALL(D3DDevice_SetVertexShaderConstant4, 0) {
+    SyncPushIfPending();
     uint32_t reg = a[0], src = a[1];
     for (uint32_t i = 0; i < 4 && reg + i < 192; i++) std::memcpy(g_state.vsc[reg + i].data(), HostPtr(src + i * 16), 16);
     return 0;
 }
 
 HLE_FASTCALL(D3DDevice_SetVertexShaderConstantNotInlineFast, 1) {
+    SyncPushIfPending();
     uint32_t reg = a[0], src = a[1], dwords = a[2];
     for (uint32_t i = 0; i < dwords / 4 && reg + i < 192; i++) std::memcpy(g_state.vsc[reg + i].data(), HostPtr(src + i * 16), 16);
     return 0;
@@ -1096,6 +1126,7 @@ HLE_STDCALL(D3DDevice_SelectVertexShader, 2) {
 }
 HLE_STDCALL(D3DDevice_SetShaderConstantMode, 1) {
     std::lock_guard<std::recursive_mutex> lock(g_lock);
+    Walk(Dev(kDevPush));
     g_own_constants = a[0] & 0x10;  // D3DSCM_NORESERVEDCONSTANTS
     UpdateViewportConstants();
     return 0;
@@ -1310,6 +1341,7 @@ void Walk(uint32_t end) {
             bool last = true;  // the slot's last component
             std::memcpy(&f, &v, 4);
             ApplyVisibilityMethod(m, v);
+            if (ApplyTransformConstantMethod(m, v)) continue;
             if (m == 0x17FC) {  // begin/end, 0 ends
                 if (v) {
                     g_im_prim = v;
@@ -1402,6 +1434,7 @@ HLE_STDCALL(D3DDevice_EndPush, 1) {
         for (uint32_t i = 0; i < n; i++, p += 4) {
             uint32_t m = head & 0x40000000 ? method : method + i * 4, v = R32(p);
             ApplyVisibilityMethod(m, v);
+            if (ApplyTransformConstantMethod(m, v)) continue;
             if (m == kInlineArray) {
                 if (prim) vertices.push_back(v);
             } else if (m != kBeginEnd) {
