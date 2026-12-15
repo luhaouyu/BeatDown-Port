@@ -1,0 +1,318 @@
+package com.beatdown.port;
+
+import android.app.AlertDialog;
+import android.content.Context;
+import android.graphics.Color;
+import android.graphics.Typeface;
+import android.os.Build;
+import android.os.Bundle;
+import android.os.Handler;
+import android.os.Looper;
+import android.os.VibrationEffect;
+import android.os.Vibrator;
+import android.view.Gravity;
+import android.view.KeyEvent;
+import android.view.View;
+import android.view.ViewGroup;
+import android.widget.FrameLayout;
+import android.widget.LinearLayout;
+import android.widget.TextView;
+
+import org.libsdl.app.SDLActivity;
+
+import java.io.File;
+import java.util.Locale;
+
+/**
+ * SDL3 Vulkan GameActivity hosting:
+ *  - libbeatdown.so (Native ARM64 statically recompiled Beat Down: Fists of Vengeance on Vulkan 1.1+)
+ *  - Minimalist dark frosted-glass virtual gamepad overlay + Layout Editor
+ *  - Minimalist Console Settings Modal (Touch + Physical Gamepad)
+ *  - Compact FPS & Speed % HUD pill
+ */
+public class GameActivity extends SDLActivity {
+    private SettingsStore settings;
+    private LiquidGlassPadView padView;
+    private ConsoleOverlayMenu overlayMenu;
+    private TextView fpsHudPill;
+    private LinearLayout editToolbar;
+    private TextView editLabelView;
+
+    private final Handler uiHandler = new Handler(Looper.getMainLooper());
+    private boolean hudRunning = false;
+
+    @Override
+    protected String[] getLibraries() {
+        return new String[] {"SDL3", "beatdown"};
+    }
+
+    @Override
+    protected String getMainSharedObject() {
+        return getContext().getApplicationInfo().nativeLibraryDir + "/libbeatdown.so";
+    }
+
+    @Override
+    protected void onCreate(Bundle savedInstanceState) {
+        boolean hasStorageAccess = ProjectStorage.hasAllFilesAccess();
+        if (hasStorageAccess) {
+            ProjectStorage.migrateLegacyFolder(this);
+        }
+        boolean folderMissing = !new File(ProjectStorage.DEFAULT_PROJECT_DIR).exists();
+        boolean hasIso = ProjectStorage.hasUsableIso(this);
+        ProjectStorage.ensureSubfolders(this);
+        settings = SettingsStore.load(this);
+
+        // Auto-discover game ISO inside /storage/emulated/0/BeatDown/
+        String customIsoPath = "";
+        File autoIso = ProjectStorage.findIsoInProjectFolder(this);
+        if (autoIso != null) customIsoPath = autoIso.getAbsolutePath();
+
+        // super.onCreate loads libSDL3.so and libbeatdown.so
+        super.onCreate(savedInstanceState);
+
+        String projectDir = ProjectStorage.projectDir(this).getAbsolutePath();
+        String internalDir = getFilesDir().getAbsolutePath();
+        try {
+            NativeEngine.nativeInitBridge(projectDir, internalDir, customIsoPath);
+            settings.pushToNative();
+        } catch (UnsatisfiedLinkError ignored) {
+        }
+
+        buildOverlays();
+        wireNativeCallbacks();
+        startHudUpdater();
+
+        if (!hasStorageAccess || folderMissing || !hasIso) {
+            final boolean missingAccess = !hasStorageAccess;
+            final boolean missingFolder = folderMissing;
+            uiHandler.post(() -> showSetupDialog(missingAccess, missingFolder));
+        }
+    }
+
+    private void showSetupDialog(boolean missingAccess, boolean missingFolder) {
+        String path = ProjectStorage.DEFAULT_PROJECT_DIR + "/";
+        String message;
+        if (missingAccess) {
+            message = "Izin akses penyimpanan (All files access) belum diberikan.\n\n"
+                    + "1. Tekan BERIKAN IZIN lalu aktifkan akses penyimpanan.\n"
+                    + "2. Letakkan file \"Beat Down - Fists of Vengeance.iso\" di:\n" + path + "\n"
+                    + "3. Buka ulang aplikasi.";
+        } else {
+            message = (missingFolder ? "Folder game belum ada.\n\n" : "File ISO belum ditemukan.\n\n")
+                    + "Letakkan file \"Beat Down - Fists of Vengeance.iso\" di:\n" + path + "\n\n"
+                    + "Lalu buka ulang aplikasi.";
+        }
+        AlertDialog.Builder b = new AlertDialog.Builder(this)
+                .setTitle("Beat Down \u2014 Instruksi ISO")
+                .setMessage(message)
+                .setCancelable(false)
+                .setNeutralButton("KELUAR", (dialog, which) -> finish());
+        if (missingAccess) {
+            b.setPositiveButton("BERIKAN IZIN", (dialog, which) -> ProjectStorage.requestAllFilesAccess(this));
+            b.setNegativeButton("MENGERTI", null);
+        } else {
+            b.setPositiveButton("MENGERTI", null);
+        }
+        b.show();
+    }
+
+    private void buildOverlays() {
+        // 1. Minimalist Virtual Pad + Layout Editor
+        padView = new LiquidGlassPadView(this, settings, new LiquidGlassPadView.HostCallbacks() {
+            @Override
+            public void onOpenMenu() {
+                toggleOverlay(true);
+            }
+
+            @Override
+            public void onEditModeChanged(boolean editing, String selectedLabel) {
+                editToolbar.setVisibility(editing ? View.VISIBLE : View.GONE);
+                editLabelView.setText(selectedLabel == null ? "Drag any control" : "Selected: " + selectedLabel);
+            }
+        });
+        addContentView(padView, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+
+        // 2. Compact Minimalist FPS & Game Speed HUD pill (top-center or top-left)
+        fpsHudPill = new TextView(this);
+        fpsHudPill.setText("60 FPS \u00B7 100%");
+        fpsHudPill.setTextSize(10);
+        fpsHudPill.setTypeface(Typeface.MONOSPACE, Typeface.BOLD);
+        fpsHudPill.setTextColor(0xE6F8FAFC);
+        fpsHudPill.setPadding(dp(10), dp(4), dp(10), dp(4));
+        fpsHudPill.setBackground(LiquidGlassTheme.makeGlassPanel(dp(12), false));
+        fpsHudPill.setVisibility(settings.showFpsHud ? View.VISIBLE : View.GONE);
+        FrameLayout.LayoutParams hudLp = new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.TOP | Gravity.START);
+        hudLp.leftMargin = dp(14);
+        hudLp.topMargin = dp(10);
+        addContentView(fpsHudPill, hudLp);
+
+        // 3. Layout Editor Minimalist Floating Toolbar (top-center)
+        editToolbar = new LinearLayout(this);
+        editToolbar.setOrientation(LinearLayout.HORIZONTAL);
+        editToolbar.setGravity(Gravity.CENTER_VERTICAL);
+        editToolbar.setPadding(dp(12), dp(7), dp(12), dp(7));
+        editToolbar.setBackground(LiquidGlassTheme.makeGlassPanel(dp(16), false));
+        editToolbar.setVisibility(View.GONE);
+
+        editLabelView = new TextView(this);
+        editLabelView.setText("Drag any control");
+        editLabelView.setTextSize(11);
+        editLabelView.setTypeface(Typeface.DEFAULT_BOLD);
+        editLabelView.setTextColor(Color.WHITE);
+        editLabelView.setPadding(dp(6), 0, dp(10), 0);
+        editToolbar.addView(editLabelView);
+
+        editToolbar.addView(makeToolChip("SIZE -", false, v -> padView.adjustSelectedScale(-0.008f)));
+        editToolbar.addView(makeToolChip("SIZE +", false, v -> padView.adjustSelectedScale(0.008f)));
+        editToolbar.addView(makeToolChip("RESET", false, v -> padView.resetDefaultLayout()));
+        editToolbar.addView(makeToolChip("DONE", true, v -> {
+            padView.setEditMode(false);
+            NativeEngine.nativeSetOverlayOpen(false);
+        }));
+
+        FrameLayout.LayoutParams editLp = new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.TOP | Gravity.CENTER_HORIZONTAL);
+        editLp.topMargin = dp(12);
+        addContentView(editToolbar, editLp);
+
+        // 4. Minimalist Center Overlay Menu
+        overlayMenu = new ConsoleOverlayMenu(this, settings, true, false, new ConsoleOverlayMenu.Callbacks() {
+            @Override
+            public void onSettingsChanged(SettingsStore updated) {
+                settings = updated;
+                padView.applySettings(updated);
+                fpsHudPill.setVisibility(updated.showFpsHud ? View.VISIBLE : View.GONE);
+            }
+
+            @Override
+            public void onStartLayoutEditor() {
+                overlayMenu.setVisibility(View.GONE);
+                padView.setEditMode(true);
+            }
+
+            @Override
+            public void onCloseOverlay() {
+                toggleOverlay(false);
+            }
+
+            @Override
+            public void onExitToLauncher() {
+                finish();
+                android.os.Process.killProcess(android.os.Process.myPid());
+            }
+        });
+        overlayMenu.setVisibility(View.GONE);
+        addContentView(overlayMenu, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+    }
+
+    private TextView makeToolChip(String label, boolean primary, View.OnClickListener listener) {
+        TextView tv = new TextView(this);
+        tv.setText(label);
+        tv.setTextSize(11);
+        tv.setTypeface(Typeface.DEFAULT_BOLD);
+        tv.setTextColor(Color.WHITE);
+        tv.setPadding(dp(10), dp(5), dp(10), dp(5));
+        tv.setBackground(primary ? LiquidGlassTheme.makeGlassPanel(dp(10), true)
+                                 : LiquidGlassTheme.makeGlassChip(dp(10), false));
+        tv.setOnClickListener(listener);
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        lp.leftMargin = dp(6);
+        tv.setLayoutParams(lp);
+        return tv;
+    }
+
+    private void toggleOverlay(boolean open) {
+        overlayMenu.setVisibility(open ? View.VISIBLE : View.GONE);
+        if (open) padView.releaseAllInputs();
+        try {
+            NativeEngine.nativeSetOverlayOpen(open);
+        } catch (UnsatisfiedLinkError ignored) {
+        }
+    }
+
+    private void wireNativeCallbacks() {
+        NativeEngine.setMenuNavListener(action -> uiHandler.post(() -> {
+            if (action == NativeEngine.NAV_TOGGLE_MENU) {
+                toggleOverlay(overlayMenu.getVisibility() != View.VISIBLE);
+            } else {
+                overlayMenu.handleGamepadNav(action);
+            }
+        }));
+
+        NativeEngine.setRumbleListener((left, right) -> {
+            if (!settings.gamepadRumble) return;
+            int strength = Math.min(255, Math.max(left, right) >> 8);
+            if (strength < 20) return;
+            Vibrator vib = (Vibrator) getSystemService(Context.VIBRATOR_SERVICE);
+            if (vib != null && vib.hasVibrator()) {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                    vib.vibrate(VibrationEffect.createOneShot(45, strength));
+                } else {
+                    vib.vibrate(45);
+                }
+            }
+        });
+    }
+
+    private void startHudUpdater() {
+        hudRunning = true;
+        uiHandler.postDelayed(new Runnable() {
+            @Override
+            public void run() {
+                if (!hudRunning) return;
+                if (settings.showFpsHud && fpsHudPill.getVisibility() == View.VISIBLE) {
+                    try {
+                        float[] t = NativeEngine.nativeGetTelemetry();
+                        if (t != null && t.length >= 4) {
+                            int speedPct = Math.round(t[3] * (100f / 60f));
+                            fpsHudPill.setText(String.format(Locale.US, "%.0f FPS \u00B7 %d%%", t[0], speedPct));
+                        } else if (t != null && t.length >= 2) {
+                            fpsHudPill.setText(String.format(Locale.US, "%.0f FPS \u00B7 %.1f ms", t[0], t[1]));
+                        }
+                    } catch (UnsatisfiedLinkError ignored) {
+                    }
+                }
+                uiHandler.postDelayed(this, 400);
+            }
+        }, 400);
+    }
+
+    @Override
+    public boolean dispatchKeyEvent(KeyEvent event) {
+        int code = event.getKeyCode();
+        int action = event.getAction();
+
+        if (action == KeyEvent.ACTION_DOWN && code == KeyEvent.KEYCODE_BACK) {
+            if (padView.isEditMode()) {
+                padView.setEditMode(false);
+                NativeEngine.nativeSetOverlayOpen(false);
+            } else {
+                toggleOverlay(overlayMenu.getVisibility() != View.VISIBLE);
+            }
+            return true;
+        }
+        return super.dispatchKeyEvent(event);
+    }
+
+    @Override
+    protected void onResume() {
+        super.onResume();
+        if (ProjectStorage.hasAllFilesAccess()) ProjectStorage.migrateLegacyFolder(this);
+    }
+
+    @Override
+    protected void onDestroy() {
+        hudRunning = false;
+        NativeEngine.setMenuNavListener(null);
+        NativeEngine.setRumbleListener(null);
+        super.onDestroy();
+    }
+
+    private int dp(int v) {
+        return Math.round(v * getResources().getDisplayMetrics().density);
+    }
+}
