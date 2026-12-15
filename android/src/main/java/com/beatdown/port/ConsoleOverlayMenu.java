@@ -285,10 +285,23 @@ public class ConsoleOverlayMenu extends FrameLayout {
         rows.clear();
 
         if (currentTab == TAB_PERFORMANCE) {
-            final String[] presets = {"Low-End (30 FPS)", "Balanced", "High-End (60 FPS)", "Custom"};
-            addOptionRow("Preset", () -> presets[Math.max(0, Math.min(3, settings.perfPreset))], dir -> {
-                int cur = settings.perfPreset > 2 ? 0 : settings.perfPreset;
-                int next = (cur + (dir < 0 ? -1 : 1) + 3) % 3;
+            final int[] presetOrder = {
+                    SettingsStore.PRESET_LOW_END,
+                    SettingsStore.PRESET_RECORD,
+                    SettingsStore.PRESET_BALANCED,
+                    SettingsStore.PRESET_HIGH_END
+            };
+            addOptionRow("Preset", () -> {
+                switch (settings.perfPreset) {
+                    case SettingsStore.PRESET_LOW_END: return "Low-End (30 FPS)";
+                    case SettingsStore.PRESET_RECORD: return "Smooth / Record (60 FPS)";
+                    case SettingsStore.PRESET_BALANCED: return "Balanced";
+                    case SettingsStore.PRESET_HIGH_END: return "High-End (60 FPS)";
+                    default: return "Custom";
+                }
+            }, dir -> {
+                int pos = indexOf(presetOrder, settings.perfPreset, 0);
+                int next = presetOrder[(pos + (dir < 0 ? -1 : 1) + presetOrder.length) % presetOrder.length];
                 settings.applyPreset(next);
                 rebuildTabContent();
             });
@@ -308,9 +321,9 @@ public class ConsoleOverlayMenu extends FrameLayout {
                 settings.perfPreset = SettingsStore.PRESET_CUSTOM;
             });
 
-            final int[] scales = {50, 75, 100, 125, 150, 200};
+            final int[] scales = {50, 75, 85, 100, 125, 150, 200};
             addOptionRow("Resolution", () -> settings.renderScale + "%", dir -> {
-                int pos = indexOf(scales, settings.renderScale, 2);
+                int pos = indexOf(scales, settings.renderScale, 3);
                 settings.renderScale = scales[(pos + (dir == 0 ? 1 : dir) + scales.length) % scales.length];
                 settings.perfPreset = SettingsStore.PRESET_CUSTOM;
             });
