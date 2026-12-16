@@ -128,10 +128,12 @@ public class GameActivity extends SDLActivity {
             public void onEditModeChanged(boolean editing, String selectedLabel) {
                 editToolbar.setVisibility(editing ? View.VISIBLE : View.GONE);
                 editLabelView.setText(selectedLabel == null ? "Drag any control" : "Selected: " + selectedLabel);
+                padView.setVisibility(editing || !settings.hideTouchControls ? View.VISIBLE : View.GONE);
             }
         });
         addContentView(padView, new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        padView.setVisibility(settings.hideTouchControls ? View.GONE : View.VISIBLE);
 
         // 2. Compact Minimalist FPS & Game Speed HUD pill (top-center or top-left)
         fpsHudPill = new TextView(this);
@@ -183,6 +185,7 @@ public class GameActivity extends SDLActivity {
             public void onSettingsChanged(SettingsStore updated) {
                 settings = updated;
                 padView.applySettings(updated);
+                padView.setVisibility(padView.isEditMode() || !updated.hideTouchControls ? View.VISIBLE : View.GONE);
                 fpsHudPill.setVisibility(updated.showFpsHud ? View.VISIBLE : View.GONE);
             }
 

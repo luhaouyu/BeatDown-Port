@@ -122,7 +122,7 @@ JNIEXPORT void JNICALL Java_com_beatdown_port_NativeEngine_nativeSetOverlayOpen(
 JNIEXPORT void JNICALL Java_com_beatdown_port_NativeEngine_nativeApplyConfig(
     JNIEnv*, jclass,
     jint renderScale, jint aspectMode, jint fpsLimit, jboolean vsync, jboolean frameSkip,
-    jint anisotropy, jint postFilter, jboolean fxaa,
+    jint anisotropy, jint postFilter, jboolean fxaa, jint brightness,
     jint masterVolume, jboolean muted, jint audioLatency,
     jboolean hapticTouch, jboolean gamepadRumble, jint consoleLang,
     jboolean showFpsHud, jboolean verboseLog,
@@ -137,6 +137,7 @@ JNIEXPORT void JNICALL Java_com_beatdown_port_NativeEngine_nativeApplyConfig(
     c.anisotropy = uint32_t(anisotropy);
     c.post_filter = uint32_t(postFilter);
     c.fxaa = (fxaa == JNI_TRUE);
+    c.brightness = uint32_t(brightness);
     c.master_volume = uint32_t(masterVolume);
     c.muted = (muted == JNI_TRUE);
     c.audio_latency = uint32_t(audioLatency);

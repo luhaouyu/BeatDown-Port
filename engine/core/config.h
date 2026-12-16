@@ -27,6 +27,7 @@ struct RuntimeConfig {
     bool frame_skip = false;       // Auto render frameskip (off by default to keep video transitions clean)
     uint32_t anisotropy = 4;       // 0, 2, 4, 8, 16
     uint32_t post_filter = 0;      // 0=None, 1=Sharpen, 2=Vivid, 3=CRT
+    uint32_t brightness = 120;     // 50..200%, default lifted to counter the dark Xbox gamma
     bool fxaa = true;
 
     // Audio

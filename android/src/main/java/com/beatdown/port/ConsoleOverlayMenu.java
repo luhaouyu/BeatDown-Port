@@ -350,6 +350,11 @@ public class ConsoleOverlayMenu extends FrameLayout {
                 settings.postFilter = (settings.postFilter + (dir == 0 ? 1 : dir) + filters.length) % filters.length;
             });
 
+            addOptionRow("Brightness", () -> settings.brightness + "%", dir -> {
+                int step = (dir < 0) ? -5 : 5;
+                settings.brightness = Math.max(50, Math.min(200, settings.brightness + step));
+            });
+
             addToggleRow("FXAA", () -> settings.fxaa, v -> {
                 settings.fxaa = v;
                 settings.perfPreset = SettingsStore.PRESET_CUSTOM;
@@ -375,6 +380,7 @@ public class ConsoleOverlayMenu extends FrameLayout {
             addToggleRow("Show Right Stick (Camera)", () -> settings.showRightStick, v -> settings.showRightStick = v);
             addToggleRow("Show Action Labels", () -> settings.showButtonHints, v -> settings.showButtonHints = v);
             addToggleRow("Show L1 / R1 (Guard / Grab)", () -> settings.showBlackWhite, v -> settings.showBlackWhite = v);
+            addToggleRow("Hide Touch Controls", () -> settings.hideTouchControls, v -> settings.hideTouchControls = v);
 
             addOptionRow("Overlay Opacity", () -> settings.buttonOpacity + "%", dir -> {
                 int step = (dir < 0) ? -10 : 10;

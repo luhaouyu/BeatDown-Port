@@ -43,6 +43,7 @@ void ParseLine(const std::string& line) {
     else if (k == "frame_skip") g_cfg.frame_skip = as_bool(false);
     else if (k == "anisotropy") g_cfg.anisotropy = std::min(as_u32(4), 16u);
     else if (k == "post_filter") g_cfg.post_filter = std::min(as_u32(0), 3u);
+    else if (k == "brightness") g_cfg.brightness = std::clamp(as_u32(120), 50u, 200u);
     else if (k == "fxaa") g_cfg.fxaa = as_bool(true);
     else if (k == "master_volume") g_cfg.master_volume = std::min(as_u32(100), 100u);
     else if (k == "muted") g_cfg.muted = as_bool(false);
@@ -95,6 +96,7 @@ void Save() {
     out << "frame_skip = " << (g_cfg.frame_skip ? "true" : "false") << "\n";
     out << "anisotropy = " << g_cfg.anisotropy << "\n";
     out << "post_filter = " << g_cfg.post_filter << "\n";
+    out << "brightness = " << g_cfg.brightness << "\n";
     out << "fxaa = " << (g_cfg.fxaa ? "true" : "false") << "\n\n";
     out << "[audio]\n";
     out << "master_volume = " << g_cfg.master_volume << "\n";

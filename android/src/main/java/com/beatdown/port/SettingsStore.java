@@ -25,6 +25,7 @@ public final class SettingsStore {
     public boolean frameSkip = false;   // Auto render frameskip (off by default to avoid video-transition stalls)
     public int anisotropy = 2;          // 0, 2, 4, 8, 16
     public int postFilter = 0;          // 0=Off, 1=Sharpen, 2=Vivid, 3=CRT
+    public int brightness = 120;        // 50..200%, default lifted because game is dark
     public boolean fxaa = true;
 
     public static final int STYLE_MINIMALIST = 0;
@@ -40,6 +41,7 @@ public final class SettingsStore {
     public boolean showBlackWhite = true;      // L1 / R1 (Guard / Grab) shoulder pills
     public boolean showRightStick = true;      // Right Stick (Camera)
     public boolean showButtonHints = true;     // Clean minimalist action labels (Kick, Punch, Special, Action)
+    public boolean hideTouchControls = false;  // Hide virtual pad when playing with a physical gamepad
 
     // Audio
     public int masterVolume = 100;      // 0..100
@@ -103,6 +105,7 @@ public final class SettingsStore {
         s.frameSkip = p.getBoolean("frameSkip", false);
         s.anisotropy = p.getInt("anisotropy", 2);
         s.postFilter = p.getInt("postFilter", 0);
+        s.brightness = Math.max(50, Math.min(200, p.getInt("brightness", 120)));
         s.fxaa = p.getBoolean("fxaa", true);
 
         s.buttonStyle = Math.max(0, Math.min(1, p.getInt("buttonStyle", STYLE_MINIMALIST)));
@@ -114,6 +117,7 @@ public final class SettingsStore {
         s.showBlackWhite = p.getBoolean("showBlackWhite", true);
         s.showRightStick = p.getBoolean("showRightStick", true);
         s.showButtonHints = p.getBoolean("showButtonHints", true);
+        s.hideTouchControls = p.getBoolean("hideTouchControls", false);
 
         s.masterVolume = p.getInt("masterVolume", 100);
         s.muted = p.getBoolean("muted", false);
@@ -139,6 +143,7 @@ public final class SettingsStore {
                 .putBoolean("frameSkip", frameSkip)
                 .putInt("anisotropy", anisotropy)
                 .putInt("postFilter", postFilter)
+                .putInt("brightness", brightness)
                 .putBoolean("fxaa", fxaa)
                 .putInt("buttonStyle", buttonStyle)
                 .putInt("stickMode", stickMode)
@@ -149,6 +154,7 @@ public final class SettingsStore {
                 .putBoolean("showBlackWhite", showBlackWhite)
                 .putBoolean("showRightStick", showRightStick)
                 .putBoolean("showButtonHints", showButtonHints)
+                .putBoolean("hideTouchControls", hideTouchControls)
                 .putInt("masterVolume", masterVolume)
                 .putBoolean("muted", muted)
                 .putInt("audioLatency", audioLatency)
@@ -166,7 +172,7 @@ public final class SettingsStore {
         try {
             NativeEngine.nativeApplyConfig(
                     renderScale, aspectMode, fpsLimit, vsync, frameSkip,
-                    anisotropy, postFilter, fxaa,
+                    anisotropy, postFilter, fxaa, brightness,
                     masterVolume, muted, audioLatency,
                     hapticTouch, gamepadRumble, consoleLanguage,
                     showFpsHud, verboseLog,

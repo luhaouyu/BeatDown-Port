@@ -195,6 +195,11 @@ float4 psmain(O i) : SV_Target {
     c = saturate(c) * opts.w;
     if (opts.x > 0) c = float3(lut.Sample(ps, float2(c.r, 0.5)).r, lut.Sample(ps, float2(c.g, 0.5)).g, lut.Sample(ps, float2(c.b, 0.5)).b);
     // after the game's gamma ramp, so a brightness set high is held back too
+    float b = max(post.z, 0.1);
+    if (abs(b - 1.0) > 0.0001) {
+        // exposure curve: lifts shadows/midtones when brighter, keeps black and white anchored
+        c = saturate(1.0 - pow(1.0 - saturate(c), b));
+    }
     if (mode == 5) c = saturate(Hdr(c));
     return float4(c, 1);
 }
@@ -3565,13 +3570,15 @@ void VulkanBackend::DrawFrame(Target* t, uint32_t index) {
     const auto& cfg = br::config::Current();
     uint32_t filter = cfg.post_filter;
     bool fxaa = cfg.fxaa;
-    bool post = t && (filter > 0 || fxaa);
+    float brightness = float(std::clamp(cfg.brightness, 50u, 200u)) / 100.0f;
+    bool post = t && (filter > 0 || fxaa || std::fabs(brightness - 1.0f) > 0.001f);
     if (post) {
         c[8] = 1.0f / float(std::max(t->w, 1u));
         c[9] = 1.0f / float(std::max(t->h, 1u));
         c[10] = float(t->gh ? t->gh : guest_h_);
         c[12] = float(filter);
         c[13] = fxaa ? 1.0f : 0.0f;
+        c[14] = brightness;
     }
     Alloc cbuf = Constants(c, sizeof(c));
     const char* blit_src = post ? kPresentHlsl : (gamma_ ? kBlitHlsl : kFastBlitHlsl);
