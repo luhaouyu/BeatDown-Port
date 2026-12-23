@@ -637,10 +637,11 @@ std::string VertexProgram(const VertexShader& vs, uint16_t regs, uint64_t decode
 // and render-target post-process passes keep 1.0 so they cover the full widescreen/fill frame without seams.
 float Flatten(const State& s, const Assembled& a, const DrawTextures& stages, bool prog, uint32_t w, uint32_t h,
               uint32_t frame_w, uint32_t frame_h, float aspect) {
-    // Fill mode: use the exact authored screen coordinates for every draw (3D + 2D HUD).
-    // Any per-quad flatten/pinning makes the minimap render target and its circular frame
-    // land at different x offsets, producing the doubled circle / black jagged edge.
-    if (br::config::Current().aspect_mode == 2) return 1.0f;
+    // Fill mode: keep 2D HUD (minimap RT + its circular frame) on exact authored
+    // coordinates so they stay aligned, while 3D keeps Hor+ aspect correction below
+    // so characters/arenas aren't horizontally squashed ("gepeng").
+    bool is_2d = a.pretransformed || !s.rs[kRsZEnable];
+    if (br::config::Current().aspect_mode == 2 && is_2d) return 1.0f;
     bool wide = br::config::Current().aspect_mode != 0 && aspect > 1.38f;
     if (!wide || w != frame_w || h != frame_h || !(a.regs & 1)) return 1.0f;
     bool any_rt = stages.rt[0] || stages.rt[1] || stages.rt[2] || stages.rt[3];
