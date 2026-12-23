@@ -193,12 +193,20 @@ float4 psmain(O i) : SV_Target {
         c *= v * 1.38;
     }
     c = saturate(c) * opts.w;
-    if (opts.x > 0) c = float3(lut.Sample(ps, float2(c.r, 0.5)).r, lut.Sample(ps, float2(c.g, 0.5)).g, lut.Sample(ps, float2(c.b, 0.5)).b);
-    // after the game's gamma ramp, so a brightness set high is held back too
     float b = max(post.z, 0.1);
+    if (opts.x > 0) {
+        float3 ramp = float3(lut.Sample(ps, float2(c.r, 0.5)).r, lut.Sample(ps, float2(c.g, 0.5)).g,
+                             lut.Sample(ps, float2(c.b, 0.5)).b);
+        // When brightening a dark game, partly bypass the console's dark gamma ramp so
+        // the brightness slider has a clear effect on shadow detail instead of being crushed by it.
+        c = lerp(ramp, c, clamp((b - 1.0) * 0.35, 0.0, 0.35));
+    }
     if (abs(b - 1.0) > 0.0001) {
-        // exposure curve: lifts shadows/midtones when brighter, keeps black and white anchored
-        c = saturate(1.0 - pow(1.0 - saturate(c), b));
+        // Exposure gamma + gentle shadow lift: visibly brightens dark scenes while keeping
+        // black and white anchored (b < 1 darkens symmetrically).
+        c = pow(saturate(c), 1.0 / pow(b, 1.25));
+        float lift = (b - 1.0) * 0.045;
+        c = saturate(c + lift * (1.0 - c));
     }
     if (mode == 5) c = saturate(Hdr(c));
     return float4(c, 1);
@@ -640,18 +648,29 @@ float Flatten(const State& s, const Assembled& a, const DrawTextures& stages, bo
         bool floats = e.format == DXGI_FORMAT_R32G32B32A32_FLOAT || e.format == DXGI_FORMAT_R32G32B32_FLOAT ||
                       e.format == DXGI_FORMAT_R32G32_FLOAT;
         if (floats && vb.src && vb.stride && a.vertex_count && uint64_t(a.vertex_count) * vb.stride <= vb.bytes) {
-            float lo = 1e9f, hi = -1e9f;
+            float lo = 1e9f, hi = -1e9f, loy = 1e9f, hiy = -1e9f;
             for (uint32_t v = 0; v < a.vertex_count; v++) {
-                float x;
-                std::memcpy(&x, vb.src + size_t(v) * vb.stride + e.offset, sizeof(x));
-                lo = std::min(lo, x);
-                hi = std::max(hi, x);
+                float p[2];
+                std::memcpy(p, vb.src + size_t(v) * vb.stride + e.offset, sizeof(p));
+                lo = std::min(lo, p[0]);
+                hi = std::max(hi, p[0]);
+                loy = std::min(loy, p[1]);
+                hiy = std::max(hiy, p[1]);
             }
             float span = hi - lo;
             bool full_px = (span >= float(w) * 0.90f && (!prog || is_2d || span <= float(w) * 1.5f));
             bool full_ndc = ((a.vertex_count <= 6 || is_2d) && lo <= -0.90f && hi >= 0.90f && span <= 2.2f);
             bool full_unit_rt = (any_rt && stages.small && a.vertex_count <= 16 && lo >= -0.05f && lo <= 0.05f &&
                                  hi >= 0.95f && hi <= 1.05f);
+            bool full_y = (hiy - loy >= float(h) * 0.88f) || (loy <= -0.88f && hiy >= 0.88f && (hiy - loy) <= 2.2f);
+            // Cutscene / FMV quads only (YUY2/UYVY): let full-frame movies span the wide display
+            // without pillar boxing. Do not touch ordinary 2D UI/map quads (they are BGRA8).
+            if ((full_px || full_ndc) && full_y && a.vertex_count <= 6 && !any_rt) {
+                if (s.textures[0]) {
+                    TextureDesc td;
+                    if (Describe(s.textures[0], td) && (td.format == 0x24 || td.format == 0x25)) return 1.0f;
+                }
+            }
             if (full_px || full_ndc || full_unit_rt) return 1.0f;
         }
     }
@@ -857,7 +876,10 @@ void FillFogConstants(const State& s, DrawConstants& c) {
     c.fog[0] = Bits(s.rs[kRsFogStart]);
     c.fog[1] = Bits(s.rs[kRsFogEnd]);
     c.fog[2] = Bits(s.rs[kRsFogDensity]);
-    c.fog[3] = float(s.rs[kRsFogTableMode]);
+    // D3DRS_FOGTABLEMODE == 0 with FOGENABLE == 1 is NV2A vertex fog (oFog.x directly),
+    // encoded as 4.0f to distinguish it from FOGENABLE == 0 (mode 0.0f).
+    uint32_t mode = s.rs[kRsFogTableMode];
+    c.fog[3] = mode ? float(mode) : 4.0f;
 }
 
 void FillSurfaceConstants(const State& s, GuestExtent size, DrawConstants& c) {
@@ -2980,7 +3002,10 @@ VkImageView VulkanBackend::BindGuestTexture(const State& s, int stage, const Tex
         t.dirty_epoch = de;
         // Static textures unchanged for 3+ frames with unchanged DirtyEpoch are spot-checked every 12 frames
         // instead of re-hashing megabytes of RAM every frame on low-end memory buses.
-        bool check_mem = !same || pal_changed || ep_changed || t.stable < 3 || ((presents_ + key) % 12 == 0);
+        // Streaming YUY2/UYVY movie frames change every frame: never throttle their hash/upload.
+        bool streaming_yuv = (d.format == 0x24 || d.format == 0x25);
+        bool check_mem = streaming_yuv || !same || pal_changed || ep_changed || t.stable < 3 ||
+                         ((presents_ + key) % 12 == 0);
         if (check_mem) {
             uint64_t sig = MemSig(d.data, TotalSize(d)) ^ de ^ palette.hash;
             if (sig != t.sig || !same) {
@@ -3014,8 +3039,16 @@ VkImageView VulkanBackend::BindTexture(const State& s, int stage, DrawTextures& 
     info.kind = TextureKind(d);
     info.rect = d.linear;
     auto tit = targets_.find(TargetMapKey(d.data, fi.depth));
-    if (tit != targets_.end() && !d.cube && d.depth == 1 && !fi.compressed)
-        return BindTargetTexture(s, stage, d, tit->second, true, stages);
+    if (tit != targets_.end()) {
+        // YUY2/UYVY and 8-bit textures can never be NV2A color render targets. If a freed
+        // target's contiguous address was reused for an FMV frame, evict the stale Target so
+        // UploadTarget/LatchCpuChanges never reads 16bpp YUV as 32bpp BGRA (green/magenta glitch).
+        bool non_rt_fmt = (d.format == 0x24 || d.format == 0x25 || d.format == 0x0B || d.format == 0x00 ||
+                           d.format == 0x13 || d.format == 0x19 || d.format == 0x1F);
+        if (non_rt_fmt) ReleaseTarget(tit);
+        else if (!d.cube && d.depth == 1 && !fi.compressed)
+            return BindTargetTexture(s, stage, d, tit->second, true, stages);
+    }
     return BindGuestTexture(s, stage, d, fi, stages);
 }
 

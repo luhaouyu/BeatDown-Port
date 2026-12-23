@@ -16,7 +16,7 @@ namespace br::shader {
 namespace {
 std::filesystem::path g_cache_dir;
 std::mutex g_compile_mutex;
-constexpr uint32_t kCacheRevision = 1;
+constexpr uint32_t kCacheRevision = 5;
 
 std::string PatchHlslForGlslang(const std::string& hlsl) {
     std::string out = hlsl;

@@ -25,7 +25,7 @@ public final class SettingsStore {
     public boolean frameSkip = false;   // Auto render frameskip (off by default to avoid video-transition stalls)
     public int anisotropy = 2;          // 0, 2, 4, 8, 16
     public int postFilter = 0;          // 0=Off, 1=Sharpen, 2=Vivid, 3=CRT
-    public int brightness = 120;        // 50..200%, default lifted because game is dark
+    public int brightness = 145;        // 50..200%, default lifted because game is dark
     public boolean fxaa = true;
 
     public static final int STYLE_MINIMALIST = 0;
@@ -105,7 +105,7 @@ public final class SettingsStore {
         s.frameSkip = p.getBoolean("frameSkip", false);
         s.anisotropy = p.getInt("anisotropy", 2);
         s.postFilter = p.getInt("postFilter", 0);
-        s.brightness = Math.max(50, Math.min(200, p.getInt("brightness", 120)));
+        s.brightness = Math.max(50, Math.min(200, p.getInt("brightness", 145)));
         s.fxaa = p.getBoolean("fxaa", true);
 
         s.buttonStyle = Math.max(0, Math.min(1, p.getInt("buttonStyle", STYLE_MINIMALIST)));
