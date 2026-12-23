@@ -52,7 +52,7 @@ void Configure(bool /*unlimited_turbo*/, bool /*instant_gamebreaker*/,
         g_seeded = false;
     }
     g_invincible = invincible;
-    if (invincible) LOGI("cheat: Kebal trace ON (read-only, no memory writes)");
+    if (invincible) LOGW("cheat: Kebal trace ON (read-only, no memory writes)");
 }
 
 void Tick() {
@@ -63,12 +63,12 @@ void Tick() {
     Scan(0x80000000u, 0x81000000u, drops);
     if (!g_seeded) {
         g_seeded = true;
-        LOGI("cheat: Kebal baseline captured (%zu HP-like cells), take a hit now", g_prev.size());
+        LOGW("cheat: Kebal baseline captured (%zu HP-like cells), take a hit now", g_prev.size());
         return;
     }
     if (!drops.empty()) {
         for (const auto& d : drops)
-            LOGI("cheat: HP-drop candidate %08X: %u -> %u", d.first, d.second.first, d.second.second);
+            LOGW("cheat: HP-drop candidate %08X: %u -> %u", d.first, d.second.first, d.second.second);
     }
 }
 

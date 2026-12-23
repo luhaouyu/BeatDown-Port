@@ -648,7 +648,6 @@ float Flatten(const State& s, const Assembled& a, const DrawTextures& stages, bo
     if (any_rt && !stages.small) return 1.0f;
     bool any_tex = stages.info[0].kind != kTexNone || stages.info[1].kind != kTexNone ||
                    stages.info[2].kind != kTexNone || stages.info[3].kind != kTexNone;
-    bool is_2d = a.pretransformed || !s.rs[kRsZEnable];
     if (a.vertex_count <= 6 || (is_2d && a.vertex_count <= 256) || (!any_tex && !prog)) {
         const VertexElement& e = a.elements[0];
         const VertexBuffer& vb = a.buffers[e.buffer];
