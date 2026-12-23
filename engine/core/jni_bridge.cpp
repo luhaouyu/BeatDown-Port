@@ -96,7 +96,8 @@ JNIEXPORT void JNICALL Java_com_beatdown_port_NativeEngine_nativeInitBridge(
     br::config::Load();
     const auto& c = br::config::Current();
     br::logger::SetVerbose(c.verbose_log);
-    br::cheats::Configure(c.unlimited_turbo, c.instant_gamebreaker, c.max_trick_points, c.infinite_sp);
+    c.invincible = (invincible == JNI_TRUE);
+    br::cheats::Configure(c.unlimited_turbo, c.instant_gamebreaker, c.max_trick_points, c.infinite_sp, c.invincible);
     LOGI("jni: bridge initialized | project=%s | iso=%s", proj.c_str(), iso.c_str());
 }
 
@@ -127,7 +128,7 @@ JNIEXPORT void JNICALL Java_com_beatdown_port_NativeEngine_nativeApplyConfig(
     jboolean hapticTouch, jboolean gamepadRumble, jint consoleLang,
     jboolean showFpsHud, jboolean verboseLog,
     jboolean unlimitedTurbo, jboolean instantGamebreaker,
-    jboolean maxTrickPoints, jboolean infiniteSp) {
+    jboolean maxTrickPoints, jboolean infiniteSp, jboolean invincible) {
     auto& c = br::config::Current();
     c.render_scale = uint32_t(renderScale);
     c.aspect_mode = uint32_t(aspectMode);
@@ -152,12 +153,13 @@ JNIEXPORT void JNICALL Java_com_beatdown_port_NativeEngine_nativeApplyConfig(
     c.infinite_sp = (infiniteSp == JNI_TRUE);
 
     br::logger::SetVerbose(c.verbose_log);
-    br::cheats::Configure(c.unlimited_turbo, c.instant_gamebreaker, c.max_trick_points, c.infinite_sp);
+    c.invincible = (invincible == JNI_TRUE);
+    br::cheats::Configure(c.unlimited_turbo, c.instant_gamebreaker, c.max_trick_points, c.infinite_sp, c.invincible);
     br::config::Save();
-    LOGI("jni: settings updated (scale=%u%%, aspect=%u, fps=%u, vol=%u%%, cheats=%d%d%d%d)",
+    LOGI("jni: settings updated (scale=%u%%, aspect=%u, fps=%u, vol=%u%%, cheats=%d%d%d%d god=%d)",
          c.render_scale, c.aspect_mode, c.fps_limit, c.master_volume,
          int(c.unlimited_turbo), int(c.instant_gamebreaker),
-         int(c.max_trick_points), int(c.infinite_sp));
+         int(c.max_trick_points), int(c.infinite_sp), int(c.invincible));
 }
 
 JNIEXPORT jfloatArray JNICALL Java_com_beatdown_port_NativeEngine_nativeGetTelemetry(JNIEnv* env, jclass) {

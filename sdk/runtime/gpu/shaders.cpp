@@ -31,8 +31,6 @@ struct VOut {
     float4 tc1 : TEXCOORD1;
     float4 tc2 : TEXCOORD2;
     float4 tc3 : TEXCOORD3;
-    float3 fogray : TEXCOORD6;
-    nointerpolation float3 fogcoeff : TEXCOORD7;
     float fogamt : TEXCOORD4;
 };
 cbuffer VC : register(b0) { float4 c[192]; };
@@ -95,7 +93,7 @@ float4 ilu_lit(float4 s) {
     return float4(1, diffuse, diffuse > 0 ? spec : 0, 1);
 }
 float fogfactor(float d) {
-    if (fogp.w == 4) return d;
+    if (fogp.w == 4) return d;   // NV2A vertex fog: oFog.x is the factor directly
     if (fogp.w == 3) return (fogp.y - d) / (fogp.y - fogp.x);
     if (fogp.w == 1) return exp(-d * fogp.z);
     if (fogp.w == 2) return exp(-(d * fogp.z) * (d * fogp.z));
@@ -244,8 +242,6 @@ const char* kVsEpilogue = R"(
     o.tc1 = oT1;
     o.tc2 = oT2;
     o.tc3 = oT3;
-    o.fogray = float3((p.x * 2 / surf.x - 1) * p.w, (1 - p.y * 2 / surf.y) * p.w, p.w);
-    o.fogcoeff = fogcoeff;
     o.fogamt = saturate(fogfactor(oFog.x));
     return o;
 }
@@ -256,9 +252,8 @@ const char* kVsPrologue = R"(
     // precise: EQUAL depth passes need bit exact positions
     precise float4 R0 = 0, R1 = 0, R2 = 0, R3 = 0, R4 = 0, R5 = 0, R6 = 0, R7 = 0, R8 = 0, R9 = 0, R10 = 0, R11 = 0;
     precise float4 oPos = 0;
-    float4 oD0 = float4(0, 0, 0, 1), oD1 = float4(0, 0, 0, 1), oB0 = float4(0, 0, 0, 1), oB1 = float4(0, 0, 0, 1), oFog = float4(1, 0, 0, 0), oPts = 1;
+    float4 oD0 = float4(0, 0, 0, 1), oD1 = 0, oB0 = float4(0, 0, 0, 1), oB1 = 0, oFog = 0, oPts = 1;
     float4 oT0 = float4(0, 0, 0, 1), oT1 = float4(0, 0, 0, 1), oT2 = float4(0, 0, 0, 1), oT3 = float4(0, 0, 0, 1);
-    float3 fogcoeff = float3(0, 0, 0);
 )";
 
 // combiners
@@ -658,8 +653,6 @@ std::string VertexProgramHlsl(const std::vector<uint32_t>& prog, uint16_t regs, 
     s += kVsHelpers;
     s += VsInputs(regs, decode);
     s += kVsPrologue;
-    uint32_t fog_const = 0;
-    int fog_mode = 0;  // 1: per-pixel radial fog into fogin.a (oFog.x), 2: into v1.a (oD1.w)
     for (size_t n = 0; n + 4 <= prog.size(); n += 4) {
         Tok k{&prog[n]};
         uint32_t mac = k.f(1, 21, 4), ilu = k.f(1, 25, 3);
@@ -685,18 +678,6 @@ std::string VertexProgramHlsl(const std::vector<uint32_t>& prog, uint16_t regs, 
                 uint32_t o = k.f(3, 3, 8) & 0xF;
                 const char* src = use_ilu ? "ir" : "mr";
                 if (kOut[o][0]) {
-                    // Detect hyperbolic 1/w fog MAD: oFog.x / oD1.w = c[k].y * (1/w) + c[k].x
-                    // Evaluating this exact formula per-pixel from clip-interpolated eye-space ray eliminates
-                    // coarse-polygon vertex fog popping while walking AND planar-Z edge clear on 20:9 displays.
-                    if (!use_ilu && mac == 4 && !k.f(3, 1, 1) && (o == 5 || (o == 4 && omask == 1))) {
-                        bool c_cx = (k.f(3, 28, 2) == kMuxConstant && k.f(2, 10, 1) == 0 && k.f(2, 8, 2) == 0);
-                        bool a_cy = (k.f(2, 26, 2) == kMuxConstant && k.f(1, 8, 1) == 0 && k.f(1, 6, 2) == 1);
-                        bool b_cy = (k.f(2, 11, 2) == kMuxConstant && k.f(2, 25, 1) == 0 && k.f(2, 23, 2) == 1);
-                        if (c_cx && (a_cy || b_cy)) {
-                            fog_const = k.f(1, 13, 8);
-                            fog_mode = (o == 5) ? 1 : 2;
-                        }
-                    }
                     const char* msk = o == 5 ? kLanes[std::popcount(omask)] : kMask[omask];
                     s += F("        %s.%s = %s.%s;\n", kOut[o], msk, src, msk);
                 }
@@ -704,9 +685,6 @@ std::string VertexProgramHlsl(const std::vector<uint32_t>& prog, uint16_t regs, 
             s += "    }\n";
         }
         if (k.f(3, 0, 1)) break;  // last instruction
-    }
-    if (fog_mode != 0 && fog_const < 192) {
-        s += F("    fogcoeff = float3(c[%u].x, c[%u].y, %d.0);\n", fog_const, fog_const, fog_mode);
     }
     s += kVsEpilogue;
     return s;
@@ -794,10 +772,10 @@ std::string FixedVertexHlsl(uint16_t regs, bool pretransformed, uint64_t decode,
             s += "    }\n";
         }
         s += "    oD0 = float4(me.rgb + ma.rgb * (amb.rgb + la) + md.rgb * ld, md.a);\n";
-        s += (f.light & 2) ? "    oD1 = float4(ms.rgb * ls, ms.a);\n" : "    oD1 = float4(0,0,0,1);\n";
+        s += (f.light & 2) ? "    oD1 = float4(ms.rgb * ls, ms.a);\n" : "    oD1 = float4(0,0,0,0);\n";
     } else {
         s += "    oD0 = " + v(3, "float4(1,1,1,1)") + ";\n";
-        s += "    oD1 = " + v(4, "float4(0,0,0,1)") + ";\n";
+        s += "    oD1 = " + v(4, "float4(0,0,0,0)") + ";\n";
     }
     s += "    oB0 = oD0;\n    oB1 = oD1;\n";
     for (int t = 0; t < 4; t++) {
@@ -820,7 +798,7 @@ std::string FixedVertexHlsl(uint16_t regs, bool pretransformed, uint64_t decode,
         else s += F("        oT%d = float4(tc.xy, %s, 1);\n", t, count >= 3 ? "tc.z" : "0");
         s += "    }\n";
     }
-    s += "    oFog = " + (((regs >> 5) & 1) ? std::string("i.v5") : ((regs >> 4) & 1) ? std::string("float4(oD1.a,0,0,0)") : std::string("float4(1,0,0,0)")) + ";\n";
+    s += "    oFog = " + v(5, "float4(0,0,0,0)") + ";\n";
     if (pretransformed) return s + kVsEpilogue;
     s += R"(
     VOut o;
@@ -837,8 +815,6 @@ std::string FixedVertexHlsl(uint16_t regs, bool pretransformed, uint64_t decode,
     o.tc1 = oT1;
     o.tc2 = oT2;
     o.tc3 = oT3;
-    o.fogray = float3(0, 0, 0);
-    o.fogcoeff = float3(0, 0, 0);
     o.fogamt = saturate(fogp.w == 4 ? oFog.x : fogfactor(abs(cp.z)));
     return o;
 }
@@ -857,16 +833,8 @@ std::string PixelHlsl(const PixelKey& k) {
     s += F("float4 main(VOut i, bool front : SV_IsFrontFace) : SV_Target {\n");
     s += "    float4 tc0 = i.tc0, tc1 = i.tc1, tc2 = i.tc2, tc3 = i.tc3;\n";
     s += k.two_sided ? "    float4 v0 = front ? i.d0 : i.b0, v1 = front ? i.d1 : i.b1;\n" : "    float4 v0 = i.d0, v1 = i.d1;\n";
-    // On NV2A, D3DRS_SPECULARENABLE only gates the fixed-function pixel pipeline's specular add;
-    // programmable pixel shaders always read raw v1 from the vertex shader (e.g. SH2 fog in v1.a & lighting in v1.rgb).
-    if (!k.programmable) s += "    if (misc.w == 0) v1 = float4(0, 0, 0, 1);\n";
-    s += "    float pfog = saturate(i.fogamt);\n";
-    s += "    if (i.fogcoeff.z > 0.5 && (i.fogcoeff.z > 1.5 || fogp.w == 4) && i.fogray.z > 0.001) {\n";
-    s += "        float finv = rsqrt(max(dot(i.fogray * i.fogray, float3(0.285, 0.160, 1.0)), 1.0));\n";
-    s += "        pfog = saturate(i.fogcoeff.x + i.fogcoeff.y * finv);\n";
-    s += "    }\n";
-    s += "    if (i.fogcoeff.z > 1.5) v1.a = pfog;\n";
-    s += "    float4 fogin = float4(fogcolor.rgb, i.fogcoeff.z > 1.5 ? saturate(i.fogamt) : pfog);\n";
+    s += "    if (misc.w == 0) v1 = float4(0, 0, 0, 1);\n";
+    s += "    float4 fogin = float4(fogcolor.rgb, saturate(i.fogamt));\n";
     std::string body;
     if (k.programmable) {
         for (int i = 0; i < 4; i++) {
@@ -930,11 +898,6 @@ std::string PixelHlsl(const PixelKey& k) {
             std::string rgb = FfOp(f[0], FfArg(f[1], i, false), FfArg(f[2], i, false), FfArg(f[3], i, false), i, false);
             std::string a = f[4] <= 1 ? std::string("cur.a") : FfOp(f[4], FfArg(f[5], i, true), FfArg(f[6], i, true), FfArg(f[7], i, true), i, true);
             body += F("{ float3 c3 = saturate(%s); float c1 = saturate(%s); %s = float4(c3, c1); }\n", rgb.c_str(), a.c_str(), dst);
-            // On NV2A hardware, r0 (D3DTA_CURRENT in stages >= 1) is pre-initialized to (0,0,0, t0.a).
-            // Stage 0 reads v0 for D3DTA_CURRENT, so if stage 0 writes to TEMP (r1), r0 still holds (0,0,0, t0.a).
-            if (i == 0 && f[8] == 5) {
-                body += t.kind ? "cur = float4(0, 0, 0, t0.a);\n" : "cur = float4(0, 0, 0, 1);\n";
-            }
         }
         body += "cur.rgb = saturate(cur.rgb + v1.rgb);\n";
         body += "float4 outc = float4(lerp(fogin.rgb, cur.rgb, fogin.a), cur.a);\n";

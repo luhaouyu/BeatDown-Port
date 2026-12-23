@@ -56,6 +56,7 @@ public final class SettingsStore {
     public boolean instantGamebreaker = false;
     public boolean maxTrickPoints = false;
     public boolean infiniteSp = false;
+    public boolean invincible = false;   // Kebal / Unlimited Health (Beat Down only)
 
     public void applyPreset(int preset) {
         this.perfPreset = preset;
@@ -130,6 +131,7 @@ public final class SettingsStore {
         s.instantGamebreaker = p.getBoolean("instantGamebreaker", false);
         s.maxTrickPoints = p.getBoolean("maxTrickPoints", false);
         s.infiniteSp = p.getBoolean("infiniteSp", false);
+        s.invincible = p.getBoolean("invincible", false);
         return s;
     }
 
@@ -165,6 +167,7 @@ public final class SettingsStore {
                 .putBoolean("instantGamebreaker", instantGamebreaker)
                 .putBoolean("maxTrickPoints", maxTrickPoints)
                 .putBoolean("infiniteSp", infiniteSp)
+                .putBoolean("invincible", invincible)
                 .apply();
     }
 
@@ -176,7 +179,7 @@ public final class SettingsStore {
                     masterVolume, muted, audioLatency,
                     hapticTouch, gamepadRumble, consoleLanguage,
                     showFpsHud, verboseLog,
-                    unlimitedTurbo, instantGamebreaker, maxTrickPoints, infiniteSp);
+                    unlimitedTurbo, instantGamebreaker, maxTrickPoints, infiniteSp, invincible);
         } catch (UnsatisfiedLinkError ignored) {
             // libbeatdown.so may not be loaded yet
         }

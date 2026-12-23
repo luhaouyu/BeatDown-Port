@@ -53,6 +53,7 @@ void ParseLine(const std::string& line) {
     else if (k == "console_language") g_cfg.console_language = std::clamp(as_u32(1), 1u, 6u);
     else if (k == "show_fps_hud") g_cfg.show_fps_hud = as_bool(true);
     else if (k == "verbose_log") g_cfg.verbose_log = as_bool(false);
+    else if (k == "invincible") g_cfg.invincible = as_bool(false);
     else if (k == "unlimited_turbo") g_cfg.unlimited_turbo = as_bool(false);
     else if (k == "instant_gamebreaker") g_cfg.instant_gamebreaker = as_bool(false);
     else if (k == "max_trick_points") g_cfg.max_trick_points = as_bool(false);
@@ -107,7 +108,8 @@ void Save() {
     out << "gamepad_rumble = " << (g_cfg.gamepad_rumble ? "true" : "false") << "\n";
     out << "console_language = " << g_cfg.console_language << "\n";
     out << "show_fps_hud = " << (g_cfg.show_fps_hud ? "true" : "false") << "\n";
-    out << "verbose_log = " << (g_cfg.verbose_log ? "true" : "false") << "\n\n";
+    out << "verbose_log = " << (g_cfg.verbose_log ? "true" : "false") << "\n";
+    out << "invincible = " << (g_cfg.invincible ? "true" : "false") << "\n\n";
     out << "[cheats]\n";
     out << "unlimited_turbo = " << (g_cfg.unlimited_turbo ? "true" : "false") << "\n";
     out << "instant_gamebreaker = " << (g_cfg.instant_gamebreaker ? "true" : "false") << "\n";

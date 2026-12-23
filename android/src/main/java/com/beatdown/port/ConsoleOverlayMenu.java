@@ -401,38 +401,8 @@ public class ConsoleOverlayMenu extends FrameLayout {
             });
 
         } else if (currentTab == TAB_CHEATS) {
-            LinearLayout centerBox = new LinearLayout(getContext());
-            centerBox.setOrientation(LinearLayout.VERTICAL);
-            centerBox.setGravity(Gravity.CENTER);
-            centerBox.setPadding(dp(20), dp(32), dp(20), dp(32));
-
-            View accentLine = new View(getContext());
-            accentLine.setBackgroundColor(0xFFDC2626);
-            LinearLayout.LayoutParams lineLp = new LinearLayout.LayoutParams(dp(36), dp(3));
-            lineLp.bottomMargin = dp(12);
-            centerBox.addView(accentLine, lineLp);
-
-            TextView comingSoon = new TextView(getContext());
-            comingSoon.setText("COMING SOON");
-            comingSoon.setTextSize(17);
-            comingSoon.setLetterSpacing(0.14f);
-            comingSoon.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
-            comingSoon.setTextColor(0xFFF5F5F7);
-            comingSoon.setGravity(Gravity.CENTER);
-            centerBox.addView(comingSoon);
-
-            TextView sub = new TextView(getContext());
-            sub.setText("Cheats will be available in a future update.");
-            sub.setTextSize(11);
-            sub.setTextColor(0xFF71717A);
-            sub.setGravity(Gravity.CENTER);
-            LinearLayout.LayoutParams subLp = new LinearLayout.LayoutParams(
-                    ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-            subLp.topMargin = dp(6);
-            centerBox.addView(sub, subLp);
-
-            listContainer.addView(centerBox, new LinearLayout.LayoutParams(
-                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+            addToggleRow("Unlimited Health (Kebal)", () -> settings.invincible, v -> settings.invincible = v);
+            addInfoRow("God Mode", "Restores HP during fights (experimental)");
 
         } else if (currentTab == TAB_SYSTEM) {
             addToggleRow("FPS & Speed HUD", () -> settings.showFpsHud, v -> settings.showFpsHud = v);

@@ -62,7 +62,7 @@ public final class NativeEngine {
             boolean hapticTouch, boolean gamepadRumble, int consoleLang,
             boolean showFpsHud, boolean verboseLog,
             boolean unlimitedTurbo, boolean instantGamebreaker,
-            boolean maxTrickPoints, boolean infiniteSp);
+            boolean maxTrickPoints, boolean infiniteSp, boolean invincible);
 
     /** Returns float[4]: { renderFps, frameMs, framesPresented, simFps } */
     public static native float[] nativeGetTelemetry();

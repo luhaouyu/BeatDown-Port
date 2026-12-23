@@ -35,7 +35,7 @@ int SDL_main(int /*argc*/, char** /*argv*/) {
         br::config::SetConfigDir(br::storage::Paths().config_dir);
         br::config::Load();
         const auto& c = br::config::Current();
-        br::cheats::Configure(c.unlimited_turbo, c.instant_gamebreaker, c.max_trick_points, c.infinite_sp);
+        br::cheats::Configure(c.unlimited_turbo, c.instant_gamebreaker, c.max_trick_points, c.infinite_sp, c.invincible);
     }
 
     LOGI("=========================================================");
