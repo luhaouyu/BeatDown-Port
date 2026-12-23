@@ -637,6 +637,10 @@ std::string VertexProgram(const VertexShader& vs, uint16_t regs, uint64_t decode
 // and render-target post-process passes keep 1.0 so they cover the full widescreen/fill frame without seams.
 float Flatten(const State& s, const Assembled& a, const DrawTextures& stages, bool prog, uint32_t w, uint32_t h,
               uint32_t frame_w, uint32_t frame_h, float aspect) {
+    // Fill mode: use the exact authored screen coordinates for every draw (3D + 2D HUD).
+    // Any per-quad flatten/pinning makes the minimap render target and its circular frame
+    // land at different x offsets, producing the doubled circle / black jagged edge.
+    if (br::config::Current().aspect_mode == 2) return 1.0f;
     bool wide = br::config::Current().aspect_mode != 0 && aspect > 1.38f;
     if (!wide || w != frame_w || h != frame_h || !(a.regs & 1)) return 1.0f;
     bool any_rt = stages.rt[0] || stages.rt[1] || stages.rt[2] || stages.rt[3];
@@ -3185,6 +3189,17 @@ void VulkanBackend::Draw(const State& s, uint32_t prim, uint32_t start, uint32_t
     FillCombinerConstants(s, c);
     FillTextureConstants(s, stages, c);
     const float flatten = Flatten(s, a, stages, sh.prog, size.w, size.h, guest_w_, guest_h_, display_aspect);
+    // Read-only minimap diagnostic: log first few small-RT / bottom-left 2D draws so any
+    // remaining HUD misalignment can be pinned to the exact draw without guessing.
+    if (stages.small || stages.rt[0] || (s.viewport.x < 120 && s.viewport.y > 280)) {
+        static uint32_t s_minimap_dbg = 0;
+        if (s_minimap_dbg++ < 40)
+            LOGI("mmap dbg #%u: size=%ux%u vp=(%u,%u,%u,%u) flat=%.3f exty=%.0f small=%d rt=%d/%d/%d/%d verts=%u fixed=%d tex0=%u",
+                 s_minimap_dbg, size.w, size.h, s.viewport.x, s.viewport.y, s.viewport.w, s.viewport.h,
+                 flatten, c.ext[1], int(stages.small), int(stages.rt[0]), int(stages.rt[1]),
+                 int(stages.rt[2]), int(stages.rt[3]), a.vertex_count, int(sh.fixed_transform),
+                 stages.info[0].kind);
+    }
     c.ext[0] = flatten;
     c.ext[1] = (flatten < 0.999f && (a.pretransformed || !s.rs[kRsZEnable])) ? 1.0f : 0.0f;
     c.ext[2] = 0.0f;
