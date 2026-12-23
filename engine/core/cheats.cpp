@@ -20,6 +20,10 @@ std::unordered_map<uint32_t, Track> g16, g32;
 
 inline float AsFloat(uint32_t v) { float f; std::memcpy(&f, &v, 4); return f; }
 
+uint32_t g_logged_this_tick = 0;
+
+inline bool CanLog() { return g_logged_this_tick < 12; }
+
 void Scan(uint32_t lo, uint32_t hi, bool seed) {
     for (uint32_t page = lo; page < hi; page += mem::kPage) {
         if (!mem::IsCommitted(page)) continue;
@@ -52,9 +56,11 @@ void Scan(uint32_t lo, uint32_t hi, bool seed) {
                     } else {
                         // HP only changes when hit: require several stable ticks first,
                         // which filters out constantly-moving physics/counters.
-                        if (it->second.stable >= 3)
+                        if (it->second.stable >= 8 && CanLog()) {
+                            ++g_logged_this_tick;
                             LOGW("cheat: HP32-drop %08X: %d / %.2f -> %d / %.2f (stable=%u)",
                                  va, pi, pf, ni, f32, unsigned(it->second.stable));
+                        }
                         it->second.v = v32;
                         it->second.stable = 0;
                     }
@@ -69,9 +75,11 @@ void Scan(uint32_t lo, uint32_t hi, bool seed) {
                 } else {
                     uint16_t prev = uint16_t(it->second.v);
                     if (v16 < prev) {
-                        if (it->second.stable >= 3)
+                        if (it->second.stable >= 8 && CanLog()) {
+                            ++g_logged_this_tick;
                             LOGW("cheat: HP16-drop %08X: %u -> %u (stable=%u)",
                                  va, prev, v16, unsigned(it->second.stable));
+                        }
                         it->second.v = v16;
                         it->second.stable = 0;
                     } else {
@@ -100,8 +108,10 @@ void Tick() {
     if (!g_invincible || !kernel::g_base) return;
     if ((++g_frame % 10) != 0) return;  // 6 Hz
     bool seed = !g_seeded;
+    g_logged_this_tick = 0;
     Scan(0x00100000u, 0x7FE00000u, seed);
     Scan(0x80000000u, 0x81000000u, seed);
+    Scan(0xB0000000u, 0xB4000000u, seed);   // system pool (AllocSystem fighter structs)
     if (seed) {
         g_seeded = true;
         LOGW("cheat: Kebal baseline captured (16bit=%zu, 32bit=%zu), take a hit now", g16.size(), g32.size());
