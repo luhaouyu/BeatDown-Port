@@ -641,7 +641,9 @@ float Flatten(const State& s, const Assembled& a, const DrawTextures& stages, bo
     // coordinates so they stay aligned, while 3D keeps Hor+ aspect correction below
     // so characters/arenas aren't horizontally squashed ("gepeng").
     bool is_2d = a.pretransformed || !s.rs[kRsZEnable];
-    if (br::config::Current().aspect_mode == 2 && is_2d) return 1.0f;
+    // Fill mode: 3D keeps Hor+ (no "gepeng"), while 2D HUD AND any draw sampling a
+    // small render target (the minimap) stay at 1.0 so the map content and its frame align.
+    if (br::config::Current().aspect_mode == 2 && (is_2d || stages.small)) return 1.0f;
     bool wide = br::config::Current().aspect_mode != 0 && aspect > 1.38f;
     if (!wide || w != frame_w || h != frame_h || !(a.regs & 1)) return 1.0f;
     bool any_rt = stages.rt[0] || stages.rt[1] || stages.rt[2] || stages.rt[3];
