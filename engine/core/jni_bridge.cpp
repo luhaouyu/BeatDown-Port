@@ -96,7 +96,6 @@ JNIEXPORT void JNICALL Java_com_beatdown_port_NativeEngine_nativeInitBridge(
     br::config::Load();
     const auto& c = br::config::Current();
     br::logger::SetVerbose(c.verbose_log);
-    c.invincible = (invincible == JNI_TRUE);
     br::cheats::Configure(c.unlimited_turbo, c.instant_gamebreaker, c.max_trick_points, c.infinite_sp, c.invincible);
     LOGI("jni: bridge initialized | project=%s | iso=%s", proj.c_str(), iso.c_str());
 }
