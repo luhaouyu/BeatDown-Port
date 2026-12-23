@@ -638,7 +638,9 @@ float Flatten(const State& s, const Assembled& a, const DrawTextures& stages, bo
     bool wide = br::config::Current().aspect_mode != 0 && aspect > 1.38f;
     if (!wide || w != frame_w || h != frame_h || !(a.regs & 1)) return 1.0f;
     bool any_rt = stages.rt[0] || stages.rt[1] || stages.rt[2] || stages.rt[3];
-    if (any_rt && !stages.small) return 1.0f;
+    // Keep minimap render target generation AND the HUD quad sampling it on the same
+    // 1.0 scale; otherwise the map content drifts away from its circular frame.
+    if (any_rt) return 1.0f;
     bool any_tex = stages.info[0].kind != kTexNone || stages.info[1].kind != kTexNone ||
                    stages.info[2].kind != kTexNone || stages.info[3].kind != kTexNone;
     bool is_2d = a.pretransformed || !s.rs[kRsZEnable];
