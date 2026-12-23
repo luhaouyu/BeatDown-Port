@@ -626,7 +626,9 @@ std::string VertexProgram(const VertexShader& vs, uint16_t regs, uint64_t decode
     std::string src = VertexProgramHlsl(vs.program, regs, decode);
     ReplaceOnce(src, "    p.w = magclamp(p.w);\n",
                 "    p.w = p.w == 0 ? 1 : magclamp(p.w);\n");
-    ReplaceOnce(src, kClipX, kClipXWide);
+    // Uniform horizontal scale for ALL 2D HUD vertices (no edge pinning): the
+    // minimap render target and its circular frame must scale identically or they drift apart.
+    ReplaceOnce(src, kClipX, "    q.x = (p.x * 2 / surf.x - 1) * (ext.x > 0 ? ext.x : 1);\n");
     return src;
 }
 
@@ -638,9 +640,7 @@ float Flatten(const State& s, const Assembled& a, const DrawTextures& stages, bo
     bool wide = br::config::Current().aspect_mode != 0 && aspect > 1.38f;
     if (!wide || w != frame_w || h != frame_h || !(a.regs & 1)) return 1.0f;
     bool any_rt = stages.rt[0] || stages.rt[1] || stages.rt[2] || stages.rt[3];
-    // Keep minimap render target generation AND the HUD quad sampling it on the same
-    // 1.0 scale; otherwise the map content drifts away from its circular frame.
-    if (any_rt) return 1.0f;
+    if (any_rt && !stages.small) return 1.0f;
     bool any_tex = stages.info[0].kind != kTexNone || stages.info[1].kind != kTexNone ||
                    stages.info[2].kind != kTexNone || stages.info[3].kind != kTexNone;
     bool is_2d = a.pretransformed || !s.rs[kRsZEnable];
